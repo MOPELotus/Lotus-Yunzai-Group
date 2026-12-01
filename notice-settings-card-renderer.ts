@@ -56,7 +56,7 @@ export function createAdminSettingsCardRenderer({ resourceDirectories = [], mode
   };
 }
 
-export function renderNoticeSettingsCard(model: NoticeSettingsCardModel, mode: Mode = "gpu", label: Label = "#通知设置", assets: Pick<InfoCardOptions, "backgroundPath" | "bodyFontPath" | "titleFontPath"> = {}) {
+export function renderNoticeSettingsCard(model: NoticeSettingsCardModel, mode: Mode = "auto", label: Label = "#通知设置", assets: Pick<InfoCardOptions, "backgroundPath" | "bodyFontPath" | "titleFontPath"> = {}) {
   return renderInfoCard({ title: label.slice(1), metadata: label === "#通知设置" ? $t("notice-settings-card-renderer.text_d36a6c476a") : undefined, width: 800 }, ({ x, y, width, measure }) => {
     const valueWidth = 170;
     const leftWidth = width - valueWidth - 54;
