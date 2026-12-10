@@ -174,3 +174,52 @@ test("延迟观察保留触发图段的原子类型及接收时间，外部规�
   await queued[3]!(120_003);
   expect(sent).toEqual([reply, reply]);
 });
+
+test("opaque text tracker follows the existing two-actor round and normalizes CRLF without trimming content", async () => {
+  const { createTextRepeatTracker } = await import("./auto-repeat.ts");
+  const tracker = createTextRepeatTracker();
+  const observe = (actor: string, value = "早上\r\n好") => tracker.observe({ scope: "qqbot:app:group:opaque", actor, text: value });
+  expect(observe("openid:first")).toBe(false);
+  expect(observe("openid:first")).toBe(false);
+  expect(observe("openid:second", "早上\n好")).toBe(true);
+  expect(observe("openid:third")).toBe(false);
+  expect(observe("openid:first", " 早上\n好")).toBe(false);
+  expect(observe("openid:second", "早上\n好")).toBe(false);
+  expect(observe("openid:third", "早上\n好")).toBe(true);
+});
+
+test("opaque scopes, commands, bot messages and timeout boundaries retain legacy round semantics", async () => {
+  const { createTextRepeatTracker } = await import("./auto-repeat.ts");
+  let at = 0;
+  const tracker = createTextRepeatTracker({ now: () => at });
+  const event = { scope: "instance:a:group", actor: "a", text: "同一句" };
+  expect(tracker.observe(event)).toBe(false);
+  expect(tracker.observe({ ...event, scope: "instance:b:group", actor: "b" })).toBe(false);
+  expect(tracker.observe({ ...event, actor: "bot", text: "other", bot: true })).toBe(false);
+  at = 120_000;
+  expect(tracker.observe({ ...event, actor: "b" })).toBe(true);
+  for (const text of ["#命令", " ＃命令", "*命令", "%命令", "  "]) {
+    tracker.clear(event.scope);
+    expect(tracker.observe(event)).toBe(false);
+    expect(tracker.observe({ ...event, text, actor: "b" })).toBe(false);
+    expect(tracker.observe({ ...event, actor: "b" })).toBe(false);
+  }
+  expect(tracker.observe({ ...event, text: "普通文字", command: true })).toBe(false);
+  expect(tracker.observe({ ...event, actor: "a" })).toBe(false);
+  at += 120_001;
+  expect(tracker.observe({ ...event, actor: "b" })).toBe(false);
+  expect(tracker.observe({ ...event, actor: "a" })).toBe(true);
+});
+
+test("bounded opaque scope eviction refreshes recency and forgets cleared rounds", async () => {
+  const { createTextRepeatTracker } = await import("./auto-repeat.ts");
+  const tracker = createTextRepeatTracker({ maxScopes: 2, timeoutMs: 10, now: () => 0 });
+  const first = (scope: string) => ({ scope, actor: "first", text: "repeat" });
+  tracker.observe(first("one"));tracker.observe(first("two"));tracker.observe(first("one"));tracker.observe(first("three"));
+  expect(tracker.observe({ ...first("one"), actor: "second" })).toBe(true);
+  expect(tracker.observe({ ...first("two"), actor: "second" })).toBe(false);
+  tracker.clear("one");expect(tracker.observe({ ...first("one"), actor: "third" })).toBe(false);
+  for (const options of [{ maxScopes: 0 }, { maxScopes: 1.2 }, { timeoutMs: 0 }, { timeoutMs: Infinity }]) {
+    expect(() => createTextRepeatTracker(options)).toThrow();
+  }
+});

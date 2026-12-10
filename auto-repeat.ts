@@ -38,13 +38,59 @@ export interface AutoRepeatOptions {
 
 interface Round {
   readonly hash: string;
-  readonly first: number;
+  readonly first: string;
   last: number;
   repeated: boolean;
 }
 
 const windowMs = 120_000;
 const maxGroups = 2_000;
+
+export interface TextRepeatTrackerOptions {
+  readonly now?: () => number;
+  readonly timeoutMs?: number;
+  readonly maxScopes?: number;
+}
+
+function createRepeatRounds({ now = () => performance.now(), timeoutMs = windowMs, maxScopes = maxGroups }: TextRepeatTrackerOptions = {}) {
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || !Number.isSafeInteger(maxScopes) || maxScopes < 1) {
+    throw new TypeError("auto-repeat-tracker-options-invalid");
+  }
+  const rounds = new Map<string, Round>();
+  return {
+    clear(scope: string) { rounds.delete(scope); },
+    observe(scope: string, actor: string, hash: string | undefined, receivedAt?: number): boolean {
+      if (!hash) { rounds.delete(scope); return false; }
+      const timestamp = receivedAt ?? now();
+      const prior = rounds.get(scope);
+      const round = prior?.hash === hash && timestamp - prior.last <= timeoutMs
+        ? prior : { hash, first: actor, repeated: false, last: timestamp };
+      round.last = timestamp;
+      rounds.delete(scope);
+      rounds.set(scope, round);
+      if (rounds.size > maxScopes) rounds.delete(rounds.keys().next().value!);
+      if (round.repeated || round.first === actor) return false;
+      round.repeated = true;
+      return true;
+    },
+  };
+}
+
+/** Text-only repetition state, independent of transport, identities and delivery. */
+export function createTextRepeatTracker(options: TextRepeatTrackerOptions = {}) {
+  const rounds = createRepeatRounds(options);
+  return {
+    clear: rounds.clear,
+    observe({ scope, actor, text, bot = false, command = false }: {
+      readonly scope: string; readonly actor: string; readonly text: string;
+      readonly bot?: boolean; readonly command?: boolean;
+    }): boolean {
+      if (typeof scope !== "string" || !scope || typeof actor !== "string" || !actor || bot) return false;
+      const message = !command && typeof text === "string" ? prepare([{ type: "text", text }], undefined, false) : undefined;
+      return rounds.observe(scope, actor, message?.hash);
+    },
+  };
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -123,7 +169,7 @@ function prepare(message: unknown, adapter: AutoRepeatEvent["adapter"], withImag
 export function createAutoRepeat({
   signal, isBot, readImage, observeAutoRepeat, now = () => performance.now(),
 }: AutoRepeatOptions = {}) {
-  const rounds = new Map<number, Round>();
+  const rounds = createRepeatRounds({ now });
 
   return async (event: AutoRepeatEvent, session?: AbortSignal): Promise<void> => {
     const { group_id, user_id } = event;
@@ -136,20 +182,7 @@ export function createAutoRepeat({
     const reply = event.reply.bind(event);
     async function observe(receivedAt?: number) {
       if (active.aborted) return;
-      if (!message) {
-        rounds.delete(group);
-        return;
-      }
-      const timestamp = receivedAt ?? now();
-      const prior = rounds.get(group);
-      const round = prior?.hash === message.hash && timestamp - prior.last <= windowMs
-        ? prior : { hash: message.hash, first: user, repeated: false, last: timestamp };
-      round.last = timestamp;
-      rounds.delete(group);
-      rounds.set(group, round);
-      if (rounds.size > maxGroups) rounds.delete(rounds.keys().next().value!);
-      if (round.repeated || round.first === user) return;
-      round.repeated = true;
+      if (!rounds.observe(String(group), String(user), message?.hash, receivedAt) || !message) return;
 
       async function read(url: unknown) {
         if (active.aborted || typeof url !== "string") return;
