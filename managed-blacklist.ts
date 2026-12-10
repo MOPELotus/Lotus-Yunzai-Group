@@ -1,3 +1,4 @@
+import { defaultGroupVoteSettings } from './scoped-vote-core.ts';
 import { createTranslator as createTextTranslator } from "../../packages/i18n/index.ts";
 import messageCatalog from "./i18n/zh-CN.json";
 const $t = createTextTranslator("group", messageCatalog.messages);
@@ -71,7 +72,7 @@ type Field = ListField | "noBan" | GroupVoteEditableSetting | typeof verifyMode 
 type ReadField = Field | typeof noticeMessage;
 type FieldValue = boolean | number | readonly number[] | GroupVerificationSettings["mode"];
 
-const defaultGroupVote: GroupVoteSettings = { VoteBan: false, VoteKick: false, outTime: 180, minNum: 4, BanTime: 3600, veto: true, voteAdmin: false };
+const defaultGroupVote: GroupVoteSettings = defaultGroupVoteSettings;
 export const groupVoteNumericLimits = { outTime: 2_147_483, minNum: 10_000, BanTime: 2_147_483_647 } as const;
 
 export function groupVoteSetting(field: keyof GroupVoteSettings, value: unknown): boolean | number | undefined {
