@@ -1,3 +1,4 @@
+import type { GroupBannedWordMatch } from "./banned-words.ts";
 import { createTranslator as createTextTranslator } from "../../packages/i18n/index.ts";
 import messageCatalog from "./i18n/zh-CN.json";
 const $t = createTextTranslator("group", messageCatalog.messages);
@@ -97,6 +98,17 @@ function listReply(local: readonly string[], global: readonly string[]): Reply {
     if (shown.length < words.length) nodes.push([$t("screened-words.text_31a42c858f", { "name": name, "value2": words.length - shown.length })]);
   }
   return { type: "forward", nodes };
+}
+
+/** Match an already validated word list and settings, without loading private configuration. */
+export function matchScreenedWordText(words: readonly string[], values: ReturnType<typeof readScreenedWordSettings>,
+  text: string): GroupBannedWordMatch | undefined {
+  if (!values.enable || !text || text.length > 4096 || removeCommand.test(text.trim()) || listCommand.test(text.trim())) return;
+  const found = words.find(value => word(value) && text.includes(value));
+  if (!found) return;
+  const letters = [...found];
+  return { action: "mute-recall", seconds: values.time, screenedReply: values.replyText,
+    preview: letters.slice(0, 2).join("") + "*".repeat(Math.max(0, letters.length - 2)) };
 }
 
 export function createGroupScreenedWords(root: URL, lockFile: LockFile, signal: AbortSignal) {
@@ -241,11 +253,7 @@ export function createGroupScreenedWords(root: URL, lockFile: LockFile, signal: 
     const [global, local] = await Promise.all([scopeWords("global"), scopeWords(String(group))]);
     if (active.aborted) return;
     // Older monthly files were prepended on each read, and local words preceded global words.
-    const found = local.words.find(word => text.includes(word)) ?? global.words.find(word => text.includes(word));
-    if (!found) return;
-    const letters = [...found];
-    return { action: "mute-recall" as const, seconds: values.time, screenedReply: values.replyText,
-      preview: letters.slice(0, 2).join("") + "*".repeat(Math.max(0, letters.length - 2)) };
+    return matchScreenedWordText([...local.words, ...global.words], values, text);
   }
 
   return { command, match };
