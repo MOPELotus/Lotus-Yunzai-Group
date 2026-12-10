@@ -1,3 +1,4 @@
+import { groupVerificationNumericDefaults } from './scoped-verification-core.ts';
 import { defaultGroupVoteSettings } from './scoped-vote-core.ts';
 import { createTranslator as createTextTranslator } from "../../packages/i18n/index.ts";
 import messageCatalog from "./i18n/zh-CN.json";
@@ -164,8 +165,7 @@ function verificationSettings(group: number, primary?: ReturnType<typeof decode>
   const configured = (field: string) => current?.has(field) ? current.get(field) : legacy?.get(field);
   const groups = primary?.doc.hasIn(fieldPath(verifyGroups)) ? primary : previous;
   const enabled = !!groups && listOf(groups.values, verifyGroups).includes(group);
-  const defaults: GroupVerificationSettings = { enabled, mode: "精确", times: 7, time: 300, delay: 2, min: 10, max: 100,
-    remind: true, success: $t("managed-blacklist.text_6d60b91058") };
+  const defaults: GroupVerificationSettings = { enabled, mode: "精确", ...groupVerificationNumericDefaults, success: $t("managed-blacklist.text_6d60b91058") };
   if (!enabled && !readDisabled) return defaults;
 
   const number = (value: unknown, fallback: number, min: number, max: number): number => {

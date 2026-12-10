@@ -1,3 +1,4 @@
+import { createGroupVerificationQuestion, matchesGroupVerificationAnswer } from './scoped-verification-core.ts';
 import { createTranslator as createTextTranslator } from "../../packages/i18n/index.ts";
 import messageCatalog from "./i18n/zh-CN.json";
 const $t = createTextTranslator("group", messageCatalog.messages);
@@ -246,16 +247,11 @@ export function createGroupVerification(store: Pick<ManagedBlacklistStore, "read
       if (permission === "protected") return $t("group-verification.text_81d923cd3c");
       return unavailable;
     }
-    const first = clock.random(config.min, config.max + 1);
-    const candidate = clock.random(config.min, config.max);
-    const second = candidate >= first ? candidate + 1 : candidate;
-    const [larger, smaller] = first > second ? [first, second] : [second, first];
-    const plus = clock.random(0, 2) === 0;
-    const expression = `${larger} ${plus ? "+" : "-"} ${smaller}`;
+    const { expression, answer } = createGroupVerificationQuestion(config.min, config.max, clock.random);
     const question = $t("group-verification.text_fb16ef8ee0", { "time": config.time, "expression": expression });
     if (!await announce(event, question) || !available(challenge)) { remove(challenge); return $t("group-verification.text_2df1e7f3a3"); }
     challenge.expression = expression;
-    challenge.answer = String(plus ? larger + smaller : larger - smaller);
+    challenge.answer = answer;
     challenge.remaining = config.times;
     challenge.deadline = clock.now() + config.time * 1000;
     challenge.cleanups.push(clock.schedule(config.time * 1000, () => inBackground(() => end(challenge, $t("group-verification.text_a438e77214")))));
@@ -323,7 +319,7 @@ export function createGroupVerification(store: Pick<ManagedBlacklistStore, "read
         if (challenge.messages.has(key)) return true;
         challenge.messages.add(key);
         const value = challenge.answer!;
-        if (config.mode === "精确" ? event.text === value : event.text.includes(value)) {
+        if (matchesGroupVerificationAnswer(event.text, value, config.mode)) {
           remove(challenge);
           await announce(event, config.success, false);
         } else if (--challenge.remaining <= 0) await end(challenge, $t("group-verification.text_105f55aa14"), event);
