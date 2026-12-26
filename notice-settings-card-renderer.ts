@@ -1,3 +1,4 @@
+import { samePath } from "../../packages/storage/private-path.ts";
 import { createTranslator as createTextTranslator } from "../../packages/i18n/index.ts";
 import messageCatalog from "./i18n/zh-CN.json";
 const $t = createTextTranslator("group", messageCatalog.messages);
@@ -22,7 +23,7 @@ async function readThemeAvailability(resourceDirectories: readonly string[]) {
     const root = await realpath(directory).catch(() => undefined);
     if (!root) continue;
     for (const theme of [root, join(root, "resources")]) {
-      if (await realpath(theme).catch(() => undefined) !== theme) continue;
+      if (!samePath(await realpath(theme).catch(() => undefined), theme)) continue;
       const available = await Promise.all(["admin/imgs/bg/default.jpg", "common/font/FZB.ttf", "common/font/NZBZ.ttf"]
         .map(async entry => {
           const path = await realpath(join(theme, entry)).catch(() => undefined);
