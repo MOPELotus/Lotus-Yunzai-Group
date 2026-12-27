@@ -317,12 +317,53 @@ async function regexMatch(text: string, rules: readonly RegexCandidate[], signal
   }
 }
 
+/** Shares rule ordering and bounded regex execution without reading a rule store. */
+function createTextRuleMatcher() {
+  let regexActive = 0;
+  async function findTextRule(rules: readonly [string, unknown][], text: string, active: AbortSignal): Promise<number | undefined> {
+    if (!text) return -1;
+    const candidates: RegexCandidate[] = [];
+    for (const [index, [raw, entry]] of rules.entries()) {
+      if (!penalty(entry) || !raw || raw.length > maxWordLength || imageToken.test(raw)) continue;
+      const mode = matchType(entry);
+      if (mode === 3) {
+        const regex = regexRule(raw);
+        if (regex) candidates.push({ index, ...regex });
+      } else if (mode === 1 && text === raw || mode === 2 && text.includes(raw)) {
+        candidates.push({ index });
+        break;
+      }
+    }
+    const first = candidates[0];
+    if (!first) return -1;
+    if (first.source === undefined) return first.index;
+    if (regexActive >= 2) return;
+    regexActive++;
+    try { return await regexMatch(text, candidates, active); } finally { regexActive--; }
+  }
+
+  return findTextRule;
+}
+
+const matchStandaloneTextRule = createTextRuleMatcher();
+
+/** Match a caller-provided rules snapshot; authentication and enforcement belong to the caller. */
+export async function matchBannedWordRules(data: Record<string, unknown>, text: string,
+  signal: AbortSignal): Promise<GroupBannedWordMatch | undefined> {
+  if (signal.aborted || !text || text.length > maxTextLength) return;
+  const rules = Object.entries(record(data.bannedWords) ? data.bannedWords : {}).slice(0, maxRules);
+  const index = await matchStandaloneTextRule(rules, text, signal);
+  if (index === undefined || index < 0 || signal.aborted) return;
+  const matched = rules[index];
+  return matched && wordMatch(data, matched);
+}
+
 export function createGroupBannedWords(root: URL, lockFile: LockFile, blacklist: ManagedBlacklistStore, signal: AbortSignal,
   screened?: (group: number, text: string, signal: AbortSignal) => Promise<GroupBannedWordMatch | undefined>) {
   const directory = fileURLToPath(new URL("data/group/banned-words/", root));
   const legacy = fileURLToPath(new URL("plugins/yenai-plugin/config/group/", root));
   const recognized = new Set<string>();
-  let regexActive = 0;
+  const findTextRule = createTextRuleMatcher();
 
   async function read(groupId: number) {
     if (!positive(groupId)) throw new TypeError($t("banned-words.text_eecfc48be1"));
@@ -362,27 +403,6 @@ export function createGroupBannedWords(root: URL, lockFile: LockFile, blacklist:
     } finally { lock.close(); }
   }
 
-  async function findTextRule(rules: readonly [string, unknown][], text: string, active: AbortSignal): Promise<number | undefined> {
-    if (!text) return -1;
-    const candidates: RegexCandidate[] = [];
-    for (const [index, [raw, entry]] of rules.entries()) {
-      if (!penalty(entry) || !raw || raw.length > maxWordLength || imageToken.test(raw)) continue;
-      const mode = matchType(entry);
-      if (mode === 3) {
-        const regex = regexRule(raw);
-        if (regex) candidates.push({ index, ...regex });
-      } else if (mode === 1 && text === raw || mode === 2 && text.includes(raw)) {
-        candidates.push({ index });
-        break;
-      }
-    }
-    const first = candidates[0];
-    if (!first) return -1;
-    if (first.source === undefined) return first.index;
-    if (regexActive >= 2) return;
-    regexActive++;
-    try { return await regexMatch(text, candidates, active); } finally { regexActive--; }
-  }
 
   const policy: GroupBannedWords = {
     async match(groupId, userId, text, eventSignal, readImageMd5, mixed, scope) {

@@ -1,3 +1,4 @@
+import { groupVoteThreshold } from './scoped-vote-core.ts';
 import { createTranslator as createTextTranslator } from "../../packages/i18n/index.ts";
 import messageCatalog from "./i18n/zh-CN.json";
 const $t = createTextTranslator("group", messageCatalog.messages);
@@ -149,7 +150,7 @@ export function createGroupVote(store: Pick<ManagedBlacklistStore, "readGroupVot
       if (!available(poll)) return;
       if (!current || !enabled(current, poll.action)) return $t("group-vote.text_5aa496f083");
       const heading = voter ? $t("group-vote.text_d5bb8fdec8") : $t("group-vote.text_bdf8068cda", { "value1": count(poll) });
-      if (!voter && (poll.yes <= poll.no || poll.yes < poll.settings.minNum)) {
+      if (!voter && (!groupVoteThreshold(poll.yes, poll.no, poll.settings.minNum))) {
         return heading + $t("group-vote.text_18c155b040", { "minNum": poll.settings.minNum });
       }
       if (voter && !current.veto) return $t("group-vote.text_055c598567");
